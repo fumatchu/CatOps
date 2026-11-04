@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026.11.04",
-  "released": "2026-11-04",
+  "catalog_version": "2026.11.05",
+  "released": "2026-11-05",
   "min_app_version": "2026.1",
   "meta": {
     "title": "CatOps Device & Image Catalog",
