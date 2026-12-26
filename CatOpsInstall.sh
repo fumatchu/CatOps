@@ -449,6 +449,21 @@ update_and_install_packages() {
   wait; rm -f "$PIPE"
   clear
 
+  # cln3h (CLN-3, 26 Dec 2026): the loop above never said when a package didn't install. Check each one by what it
+  # provides (Rocky 10 renames: iotop -> iotop-c, zlib-devel -> zlib-ng-compat-devel), retry a miss once in the open,
+  # and name anything still missing.
+  local MISSING=()
+  for PKG in "${REQUIRED_PKGS[@]}"; do
+    rpm -q --whatprovides "$PKG" >/dev/null 2>&1 && continue
+    dnf -y -q install --color=never --setopt=tsflags=nodocs "$PKG" >>"$log" 2>&1
+    rpm -q --whatprovides "$PKG" >/dev/null 2>&1 || MISSING+=("$PKG")
+  done
+  if (( ${#MISSING[@]} )); then
+    step_fail "Not installed: ${MISSING[*]} — see ${log}"
+  else
+    step_ok "All ${TOTAL} required packages installed"
+  fi
+
   # atd runs scheduled upgrades (scripts/upgrade/scheduled/sw_scheduled_submit.sh)
   systemctl enable --now atd >>"$log" 2>&1 || true
   # chronyd keeps the server clock right (certificate validity, logs,
