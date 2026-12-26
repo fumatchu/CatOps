@@ -1062,6 +1062,18 @@ install_postgresql_module() {
   "${PSQL[@]}" -d catops -c "CREATE EXTENSION IF NOT EXISTS pg_trgm" >>"$log" 2>&1
   step_ok "Role root + database catops ready"
 
+  # cln3g (CLN-3, 26 Dec 2026 -- found by the first fresh-VM install): the database objects every store's SQL relies on
+  # (collation public.nocase, ifnull / instr / round, the sqlite_master view) were only ever made by the one-time SQLite
+  # migration, so a new server's cmds-go died at its first CREATE TABLE ("collation public.nocase does not exist").
+  # Created here from the app's own list (api/pgdb.py SHIMS), as root, the database owner; idempotent.
+  if python3 -c "import sys; sys.path.insert(0, '${INSTALL_BASE}/api'); import pgdb; pgdb.ensure_shims()" >>"$log" 2>&1 \
+     && [[ "$(psql -X -Atq -d catops -c "SELECT count(*) FROM pg_collation WHERE collname = 'nocase'" 2>/dev/null)" == 1 ]]; then
+    step_ok "CatOps database objects ready (nocase collation, SQL helpers)"
+  else
+    step_fail "CatOps database objects could not be created — see ${log}"
+    return 1
+  fi
+
   # memory sizing from this server's RAM (re-run safe: ALTER SYSTEM rewrites postgresql.auto.conf)
   local mem_mb sb cache
   mem_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
