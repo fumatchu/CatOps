@@ -396,16 +396,19 @@ update_and_install_packages() {
     net-tools dmidecode ipcalc bind-utils iotop zip
     yum-utils curl wget dnf-automatic dnf-plugins-core
     util-linux htop expect iptraf-ng mc
-    httpd mod_ssl stunnel
+    httpd mod_ssl mod_http2 stunnel
     python3 python3-pip pam-devel
     tftp-server acl
     policycoreutils-python-utils
     chrony
     jq dialog
+    mtr iperf3
+    nodejs
   )
   # What each CatOps Lite feature needs (audited 2026-10-10 against
   # scripts/, lib/ and api/):
   #   httpd mod_ssl          -- HTTPS UI/API on 443 (self-signed cert)
+  #   mod_http2              -- "Protocols h2" on 443 (h2p1); only a weak dependency of httpd, so named (cln3c)
   #   stunnel                -- wss://:8443 for IOS-XE image uploads
   #   openssl                -- certificate generation
   #   sshpass expect         -- SSH/enable sessions to switches (lib/cmds_ssh.sh, Card 1)
@@ -418,6 +421,14 @@ update_and_install_packages() {
   #   acl                    -- setfacl (strip SFTP ACLs on web files)
   #   policycoreutils-python-utils -- semanage (SELinux contexts)
   #   python3 python3-pip pam-devel -- FastAPI backend, PAM login
+  #   mtr iperf3             -- Switch Dashboard Tools card: server-side MTR
+  #                             (compared with the switch's own trace) and
+  #                             iperf3 throughput tests. iperf3 is never left
+  #                             listening: CatOps opens 5201 in firewalld
+  #                             (runtime only) for one test, then closes it.
+  #   nodejs                 -- tests/topology_sim only (runs the Network
+  #                             Topology map builder in Node to validate it);
+  #                             not used by the running app.
 
   local TOTAL=${#REQUIRED_PKGS[@]} COUNT=0
   local PIPE; PIPE=$(mktemp -u); mkfifo "$PIPE"
@@ -458,6 +469,18 @@ update_and_install_packages() {
     step_ok "Required packages installed and verified"
   fi
   systemctl is-active --quiet atd && step_ok "atd running (scheduled upgrades)" || step_fail "atd not running -- scheduled upgrades will not fire"
+
+  # chr1 (Matt, 2026-12-01: "add the chromium-headless in the installer"): the headless browser the developer-mode browser
+  # sweep uses (api/browser_sweep.py: every page opened nightly, errors and screenshots on Tools > Developer). From EPEL
+  # (enabled in step 8), without weak deps (~190 MB, no audio / camera / GPU extras). Not required to run CatOps: when it
+  # can't be installed the install carries on and the Developer page says how to add it later.
+  step_info "Installing the headless browser (developer-mode browser sweep, ~190 MB)..."
+  if dnf -y -q install --color=never --setopt=tsflags=nodocs --setopt=install_weak_deps=False chromium-headless >>"$log" 2>&1 \
+     && [[ -x /usr/lib64/chromium-browser/headless_shell ]]; then
+    step_ok "Headless browser installed (chromium-headless)"
+  else
+    step_info "Headless browser not installed (see ${log}) -- CatOps runs without it; only the developer-mode browser sweep needs it: dnf install chromium-headless"
+  fi
   sleep 1
 }
 
@@ -491,6 +514,42 @@ vm_detection() {
 # =============================================================
 # STEP 14 — FIREWALL
 # =============================================================
+configure_syslog_sysctl() {
+  # 2026-10-23 stress test: the syslog receiver asks for an 8 MB UDP buffer, but the kernel default ceiling
+  # (net.core.rmem_max = 212992) only grants 416 KB -> messages lost from ~5,000/s. CatOps also applies this at startup.
+  section "Syslog receive buffer"
+  cat > /etc/sysctl.d/90-catops-syslog.conf <<'SYSCTL'
+# CatOps syslog receiver (api/syslog_server.py): lets UDP 514 get its 8 MB receive buffer
+net.core.rmem_max = 33554432
+SYSCTL
+  chmod 644 /etc/sysctl.d/90-catops-syslog.conf
+  if sysctl -q -p /etc/sysctl.d/90-catops-syslog.conf >/dev/null 2>&1; then
+    step_ok "net.core.rmem_max = $(sysctl -n net.core.rmem_max)"
+  else
+    step_fail "Couldn't apply net.core.rmem_max (CatOps retries at startup)"
+  fi
+}
+
+configure_tcp_bbr() {
+  # bbr1 (6 Dec 2026): remote image copies over a lossy VPN ran at ~0.5 MB/s under cubic. BBR, server-wide.
+  section "TCP congestion control"
+  modprobe tcp_bbr >/dev/null 2>&1
+  echo tcp_bbr > /etc/modules-load.d/catops-bbr.conf
+  cat > /etc/sysctl.d/90-catops-bbr.conf <<'SYSCTL'
+# CatOps: BBR congestion control (bbr1, Matt 6 Dec 2026: "let's go ahead and do it").
+# Image copies to remote sites crossed a VPN that drops and reorders packets; cubic read each as congestion and
+# held the copy near 0.5 MB/s. BBR paces by measured bandwidth and round trip instead. No change on the LAN.
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+SYSCTL
+  chmod 644 /etc/sysctl.d/90-catops-bbr.conf /etc/modules-load.d/catops-bbr.conf
+  if sysctl -q -p /etc/sysctl.d/90-catops-bbr.conf >/dev/null 2>&1 && [ "$(sysctl -n net.ipv4.tcp_congestion_control)" = bbr ]; then
+    step_ok "net.ipv4.tcp_congestion_control = bbr"
+  else
+    step_fail "Couldn't turn on BBR (the kernel has no tcp_bbr module?) -- copies to remote sites stay on cubic"
+  fi
+}
+
 configure_firewall() {
   section "Firewall"
 
@@ -498,6 +557,8 @@ configure_firewall() {
   firewall-cmd --permanent --add-service=ntp     >/dev/null 2>&1
   firewall-cmd --permanent --add-service=http    >/dev/null 2>&1
   firewall-cmd --permanent --add-service=https   >/dev/null 2>&1
+  # 2026-10-23: CatOps' syslog server (api/syslog_server.py) -- devices and Meraki send to UDP 514
+  firewall-cmd --permanent --add-service=syslog  >/dev/null 2>&1
 
   # Port 8000 is NOT opened: uvicorn listens on 127.0.0.1 only -- every
   # browser request goes through Apache (443) or stunnel (8443, uploads).
@@ -606,10 +667,15 @@ tftp_setup_module() {
     || echo 'Service=tftp-server.service' >> "$SOCK"
 
   sed -i '/^Requires=/c\Requires=tftp-server.socket' "$SVC" >>"$log" 2>&1 || true
-  sed -i '/^ExecStart=/c\ExecStart=/usr/sbin/in.tftpd -c -p -s /var/lib/tftpboot' "$SVC" >>"$log" 2>&1
+  # -v: log every request (CatOps TFTP Server panel shows them, 2026-10-27)
+  sed -i '/^ExecStart=/c\ExecStart=/usr/sbin/in.tftpd -v -c -p -s /var/lib/tftpboot' "$SVC" >>"$log" 2>&1
 
+  # cln3a (CLN-3, 26 Dec 2026): + archive (Archive Cfg: pre-26.x switches push their config here over TFTP, as nobody,
+  # so it must exist and be writable before the first push), snap (backups), restore and c1300 (staging) -- the folders
+  # the app reads and writes; it only made archive itself on the HTTPS (26.x) path, as root 755.
   mkdir -p "${TFTP_ROOT}/images" "${TFTP_ROOT}/hybrid" "${TFTP_ROOT}/wlc" \
-           "${TFTP_ROOT}/mig"    "${TFTP_ROOT}/cat"
+           "${TFTP_ROOT}/mig"    "${TFTP_ROOT}/cat"    "${TFTP_ROOT}/archive" \
+           "${TFTP_ROOT}/snap"   "${TFTP_ROOT}/restore" "${TFTP_ROOT}/c1300"
   chmod -R 777 "$TFTP_ROOT" >>"$log" 2>&1
   restorecon -RFv "$TFTP_ROOT" >>"$log" 2>&1 || true
   command -v setsebool >/dev/null 2>&1 && setsebool -P tftp_anon_write on >>"$log" 2>&1 || true
@@ -658,7 +724,7 @@ http_repo_setup_module() {
 # the authenticated API (/api/migration/configs/*), not these aliases.
 Alias /images ${TFTP_ROOT}/images
 <Directory "${TFTP_ROOT}/images">
-    Options Indexes FollowSymLinks
+    Options -Indexes +FollowSymLinks
     AllowOverride None
     Require all granted
 </Directory>
@@ -796,28 +862,38 @@ install_python_packages() {
   step_info "Upgrading pip..."
   python3 -m pip install --upgrade pip setuptools wheel >>"$log" 2>&1
 
+  # cln3b (CLN-3, 26 Dec 2026): an appliance installs the versions this release was tested on, not whatever PyPI has
+  # today (a fresh install on 26 Dec would have pulled fastapi 0.168 / starlette 1.11 / uvicorn 0.58 against the tested
+  # 0.141 / 1.6 / 0.52). Pinned = the publishing server's versions at release time, including the web stack underneath.
   local PACKAGES=(
-    "fastapi"
-    "uvicorn[standard]"
-    "python-multipart"
-    "python-pam"
-    "pexpect"
-    "ptyprocess"
+    "fastapi==0.141.1"
+    "starlette==1.6.0"
+    "pydantic==2.13.5"
+    "pydantic_core==2.46.5"
+    "anyio==4.14.2"
+    "uvicorn[standard]==0.52.4"
+    "h11==0.16.0"
+    "httptools==0.8.0"
+    "uvloop==0.22.1"
+    "watchfiles==1.2.0"
+    "websockets==17.1"
+    "python-multipart==0.0.32"
+    "python-pam==2.0.2"
+    "pexpect==4.9.0"
+    "ptyprocess==0.7.0"
     # Credentials at rest (api/secure_env.py / lib/cmds_secrets.sh):
     # switch passwords and the Meraki API key are Fernet-encrypted.
-    "cryptography"
+    "cryptography==50.0.1"
   )
 
   local all_ok=1
-  for pkg in "${PACKAGES[@]}"; do
-    python3 -m pip install -U "$pkg" >>"$log" 2>&1
-    if [[ $? -eq 0 ]]; then
-      step_ok "pip install ${pkg}"
-    else
-      step_fail "pip install ${pkg} failed — see ${log}"
-      all_ok=0
-    fi
-  done
+  # one resolver run, so the pins are installed together and pip refuses (not silently upgrades) a conflict
+  if python3 -m pip install "${PACKAGES[@]}" >>"$log" 2>&1; then
+    for pkg in "${PACKAGES[@]}"; do step_ok "pip install ${pkg}"; done
+  else
+    step_fail "pip install of the pinned packages failed — see ${log}"
+    all_ok=0
+  fi
 
   # No Meraki SDK: CatOps Lite talks to the Meraki Dashboard API directly
   # (api/meraki_integration.py -- urllib, Bearer auth, 429/Retry-After
@@ -825,7 +901,7 @@ install_python_packages() {
   # needed --ignore-installed to fight the RPM-managed `requests`.
 
   # Verify every module the backend imports (audited 2026-10-10)
-  if python3 -c "import fastapi, uvicorn, pam, pexpect, cryptography, pydantic, importlib.util as u; assert u.find_spec('python_multipart') or u.find_spec('multipart')" >>"$log" 2>&1; then
+  if python3 -c "import fastapi, uvicorn, pam, pexpect, cryptography, pydantic, websockets, uvloop, httptools, importlib.util as u; assert u.find_spec('python_multipart') or u.find_spec('multipart')" >>"$log" 2>&1; then
     step_ok "Python imports verified (fastapi, uvicorn, multipart, pam, pexpect, cryptography)"
   else
     step_fail "A required Python module will not import -- see ${log}"
@@ -853,7 +929,7 @@ deploy_cmds_web() {
   if [[ $? -ne 0 || ! -s "$TARBALL" ]]; then
     step_fail "Download failed: ${TARBALL_URL}"
     step_info "Make sure a GitHub Release exists on fumatchu/CatOps with catops-lite.tar.gz attached."
-    step_info "See: prepare-release.sh to build and upload the package."
+    step_info "See: scripts/prepare-release.sh to build and upload the package."
     return 1
   fi
   local SIZE; SIZE=$(du -sh "$TARBALL" | cut -f1)
@@ -925,6 +1001,94 @@ deploy_cmds_web() {
     "${INSTALL_BASE}/tmp"
 
   step_ok "All permissions set"
+  sleep 1
+}
+
+# =============================================================
+# STEP 23b — POSTGRESQL 18: CatOps' one database (2026-10-23)
+# Rocky Linux AppStream packages only. Database "catops", one schema per
+# store; CatOps (root) connects over the local unix socket with peer
+# auth -- no password, listen_addresses stays localhost, no firewall
+# change. Nuances found bringing up the dev server by hand:
+#   * EPEL (enabled by enable_repos above) also carries PostgreSQL extras
+#     (pg_partman, pg_cron, psycopg3) -> pin the repos to appstream/baseos.
+#   * Rocky 10 AppStream ships the default postgresql 16 AND postgresql18-*;
+#     we use 18. The 18 packages keep the default names: postgresql-setup,
+#     postgresql.service, /var/lib/pgsql/data.
+#   * python3-psycopg2 is in AppStream (no pip); it pulls libpq 16, which
+#     talks to an 18 server fine.
+# =============================================================
+install_postgresql_module() {
+  section "PostgreSQL 18 (CatOps database)"
+  local log="$LOGDIR/postgresql.log"
+  : > "$log"
+  local PSQL=(runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1)
+
+  step_info "Installing postgresql18-server, postgresql18-contrib, python3-psycopg2 (Rocky AppStream only)..."
+  if dnf -y install --repo appstream --repo baseos --setopt=install_weak_deps=False --color=never \
+       postgresql18-server postgresql18-contrib python3-psycopg2 >>"$log" 2>&1; then
+    step_ok "PostgreSQL 18 packages installed"
+  else
+    step_fail "PostgreSQL install failed — see ${log}"
+    return 1
+  fi
+
+  if [[ -s /var/lib/pgsql/data/PG_VERSION ]]; then
+    step_ok "Database cluster already initialized (version $(cat /var/lib/pgsql/data/PG_VERSION))"
+  elif postgresql-setup --initdb >>"$log" 2>&1; then
+    step_ok "Database cluster initialized"
+  else
+    step_fail "postgresql-setup --initdb failed — see ${log} and /var/lib/pgsql/initdb_postgresql.log"
+    return 1
+  fi
+
+  systemctl enable --now postgresql >>"$log" 2>&1
+  local i
+  for i in $(seq 1 30); do
+    runuser -u postgres -- psql -X -Atqc 'select 1' >/dev/null 2>&1 && break
+    sleep 1
+  done
+  if ! runuser -u postgres -- psql -X -Atqc 'select 1' >/dev/null 2>&1; then
+    step_fail "postgresql did not start — journalctl -u postgresql"
+    return 1
+  fi
+  step_ok "postgresql running ($(runuser -u postgres -- psql -X -Atqc 'show server_version' 2>/dev/null))"
+
+  # role "root" (CatOps runs as root -> peer auth) + database "catops" -- idempotent
+  "${PSQL[@]}" -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'root') THEN CREATE ROLE root LOGIN; END IF; END \$\$;" >>"$log" 2>&1
+  if ! runuser -u postgres -- psql -X -Atqc "SELECT 1 FROM pg_database WHERE datname = 'catops'" 2>/dev/null | grep -q 1; then
+    runuser -u postgres -- createdb -O root -E UTF8 catops >>"$log" 2>&1
+  fi
+  "${PSQL[@]}" -d catops -c "CREATE EXTENSION IF NOT EXISTS pg_trgm" >>"$log" 2>&1
+  step_ok "Role root + database catops ready"
+
+  # memory sizing from this server's RAM (re-run safe: ALTER SYSTEM rewrites postgresql.auto.conf)
+  local mem_mb sb cache
+  mem_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+  sb=$(( mem_mb / 4 ));  (( sb > 8192 )) && sb=8192
+  cache=$(( mem_mb * 6 / 10 ))
+  "${PSQL[@]}" -c "ALTER SYSTEM SET shared_buffers = '${sb}MB'" \
+               -c "ALTER SYSTEM SET effective_cache_size = '${cache}MB'" \
+               -c "ALTER SYSTEM SET maintenance_work_mem = '256MB'" \
+               -c "ALTER SYSTEM SET work_mem = '16MB'" \
+               -c "ALTER SYSTEM SET max_wal_size = '2GB'" \
+               -c "ALTER SYSTEM SET wal_compression = 'on'" \
+               -c "ALTER SYSTEM SET random_page_cost = '1.1'" \
+               -c "ALTER SYSTEM SET max_connections = '200'" >>"$log" 2>&1
+  systemctl restart postgresql >>"$log" 2>&1
+  sleep 2
+  step_ok "Tuned for ${mem_mb} MB RAM (shared_buffers ${sb}MB, effective_cache_size ${cache}MB)"
+
+  # Every CatOps store lives in PostgreSQL -- there is no SQLite. CatOps creates each schema on first use
+  # and each module builds its own tables when it starts.
+  mkdir -p /opt/cmds-go/data
+
+  if python3 -c "import psycopg2; c = psycopg2.connect(dbname='catops'); c.close()" >>"$log" 2>&1; then
+    step_ok "CatOps can reach its database (local socket, peer auth)"
+  else
+    step_fail "python3 can't connect to database catops — see ${log}"
+    return 1
+  fi
   sleep 1
 }
 
@@ -1052,6 +1216,32 @@ generate_ssl_cert() {
 #      for switches pulling IOS-XE images.
 # Firmware uploads use wss://<host>:8443 (stunnel, configure_upload_tls).
 # =============================================================
+harden_apache() {
+  # 2026-10-24 (Matt): don't announce Apache / OpenSSL versions, no TRACE, and no CGI module (CatOps doesn't use CGI).
+  section "Apache hardening"
+  cat > /etc/httpd/conf.d/00-catops-hardening.conf <<'HARDEN'
+# CatOps: hide version details in the Server header and error pages; refuse TRACE
+ServerTokens Prod
+ServerSignature Off
+TraceEnable Off
+HARDEN
+  chmod 644 /etc/httpd/conf.d/00-catops-hardening.conf
+  local cgi=/etc/httpd/conf.modules.d/01-cgi.conf
+  if [[ -f "$cgi" ]]; then
+    [[ -f "${cgi}.catops-orig" ]] || cp -p "$cgi" "${cgi}.catops-orig"      # not *.conf, so Apache ignores it
+    sed -i -E 's/^([[:space:]]*)(LoadModule[[:space:]]+cgid?_module)/\1# disabled by CatOps: \2/' "$cgi"
+  fi
+  if httpd -t >/dev/null 2>&1; then
+    systemctl reload httpd >/dev/null 2>&1 || systemctl restart httpd >/dev/null 2>&1
+    step_ok "Apache: version banner hidden, TRACE off, CGI module off"
+  else
+    # put CGI back and drop the hardening file rather than leave Apache unable to start
+    [[ -f "${cgi}.catops-orig" ]] && cp -p "${cgi}.catops-orig" "$cgi"
+    rm -f /etc/httpd/conf.d/00-catops-hardening.conf
+    step_fail "Apache hardening rejected by httpd -t -- left as it was"
+  fi
+}
+
 configure_apache_cmds() {
   section "Apache VirtualHost (HTTPS)"
   local log="$LOGDIR/apache.log"
@@ -1065,6 +1255,14 @@ Timeout 600
 # Listen 443 normally comes from ssl.conf — declared here because
 # generate_ssl_cert disables that file's Listen/VirtualHost.
 Listen 443 https
+
+# LST-1 (2026-11-24, Matt): no folder listings, and never serve a backup / tagged copy or a dot file / folder.
+# Switches still pull every image by its exact name from /images; /api/ and /pnp/ are not touched.
+# ftdp16 (3 Dec): /images/ is exempt from the tagged-copy rule -- Cisco names Firepower packages like a tagged copy
+# (Cisco_FTD_SSP_FP1K_Upgrade-<v>.sh.REL.tar) and the firewall pulls them by exact name; nothing but images lives there
+RedirectMatch 404 "^/(?!api/|pnp/|images/)(.+/)?[^/]+\.(js|css|html?|md|json|svg|png|jpe?g|txt|py|sh|conf|cfg|ya?ml)\.[^/]+$"
+RedirectMatch 404 "^/(?!api/|pnp/).*\.(bak|orig|swp|old)$"
+RedirectMatch 404 "^/(?!api/|pnp/)(.*/)?\.[^/]*(/.*)?$"
 
 # =====================================================
 # PORT 80 — redirect to HTTPS, except /images
@@ -1085,6 +1283,9 @@ Listen 443 https
 # =====================================================
 <VirtualHost *:443>
     DocumentRoot "/opt/cmds-go/ui"
+    # h2p1 (13 Dec 2026): HTTP/2 to browsers -- over HTTP/1.1 a browser opens only 6 requests at a time and a page's
+    # polls queued every other call for seconds. Switches and firewalls still speak HTTP/1.1 (ALPN picks it).
+    Protocols h2 http/1.1
     LimitRequestBody 2147483648
 
     # SSL
@@ -1113,7 +1314,7 @@ Listen 443 https
     KeepAliveTimeout 60
 
     <Directory "/opt/cmds-go/ui">
-        Options Indexes FollowSymLinks
+        Options -Indexes +FollowSymLinks
         AllowOverride All
         Require all granted
     </Directory>
@@ -1123,7 +1324,7 @@ Listen 443 https
     # =====================================================
     Alias /cmds-docs /opt/cmds-go/docs
     <Directory "/opt/cmds-go/docs">
-        Options Indexes FollowSymLinks
+        Options -Indexes +FollowSymLinks
         AllowOverride All
         Require all granted
     </Directory>
@@ -1221,7 +1422,10 @@ install_cmds_service() {
   cat > "$SVC_FILE" <<'EOF'
 [Unit]
 Description=CatOps Lite FastAPI Backend
-After=network.target
+# pgw1 (3 Dec 2026): start only once PostgreSQL accepts connections (Type=notify) -- after a power loss its crash
+# recovery made cmds-go's first start fail; Wants=, not Requires=, so CatOps still starts and says why if it can't
+After=network.target postgresql.service
+Wants=postgresql.service
 
 [Service]
 Type=simple
@@ -1232,6 +1436,8 @@ ExecStart=/usr/local/bin/uvicorn main:app --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+# mar1 (26 Dec 2026): cap glibc malloc arenas -- ~140 threads each kept a 64 MB pool of freed memory (1.2 GB held after a 3.6 GB peak)
+Environment=MALLOC_ARENA_MAX=2
 StandardOutput=journal
 StandardError=journal
 
@@ -1239,6 +1445,9 @@ StandardError=journal
 WantedBy=multi-user.target
 EOF
 
+  # bsy1 (4 Dec 2026): catops-restart -- the one way to restart cmds-go from a shell (refuses while a job is running)
+  chmod 755 /opt/cmds-go/scripts/catops-restart 2>/dev/null
+  ln -sfn /opt/cmds-go/scripts/catops-restart /usr/local/bin/catops-restart >>"$log" 2>&1
   systemctl daemon-reload >>"$log" 2>&1
   systemctl enable --now cmds-go >>"$log" 2>&1
   sleep 3
@@ -1248,6 +1457,70 @@ EOF
   else
     step_fail "cmds-go service failed to start"
     step_info "Check: journalctl -u cmds-go -n 50 --no-pager"
+  fi
+  sleep 1
+}
+
+# =============================================================
+# STEP 26a — APP FILE PERMISSIONS AUTO-FIX (2026-10-27)
+# Files copied onto the server over SFTP (Mountain Duck especially) land
+# 600/700, so Apache can't read them ("Failed to load module"). Every
+# minute, add read (files) / read+traverse (dirs) for others under
+# /opt/cmds-go/ui and /opt/cmds-go/api and restore SELinux labels.
+# Only ADDS read access; never touches owners, tmp/ or the credential
+# files. Of data/ only data/migration (the restore log) is included.
+# =============================================================
+app_perms_autofix_module() {
+  section "App File Permissions Auto-Fix"
+  local FIX_SCRIPT="/usr/local/sbin/cmds-perms-autofix.sh"
+  local SVC="/etc/systemd/system/cmds-perms-autofix.service"
+  local TIMER="/etc/systemd/system/cmds-perms-autofix.timer"
+  local log="$LOGDIR/perms-autofix.log"
+  : > "$log"
+
+  cat > "$FIX_SCRIPT" <<'SH'
+#!/usr/bin/env bash
+# Mountain Duck / SFTP writes 600/700 -- make CatOps UI/API files readable again
+# data/migration = Config Viewer restore log (config_restore.jsonl), readable for review
+for d in /opt/cmds-go/ui /opt/cmds-go/api /opt/cmds-go/data/migration; do
+  [[ -d "$d" ]] || continue
+  find "$d" -type f ! -perm -o=r -print0 | xargs -0r chmod a+r
+  find "$d" -type d ! -perm -o=x -print0 | xargs -0r chmod a+rx
+  restorecon -R "$d" >/dev/null 2>&1 || true
+done
+exit 0
+SH
+  chmod 755 "$FIX_SCRIPT"
+
+  cat > "$SVC" <<SERVICE
+[Unit]
+Description=Fix CatOps UI/API file permissions after Mountain Duck writes
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=${FIX_SCRIPT}
+Nice=10
+SERVICE
+
+  cat > "$TIMER" <<TIMERUNIT
+[Unit]
+Description=Run cmds-perms-autofix every minute
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+Unit=cmds-perms-autofix.service
+[Install]
+WantedBy=timers.target
+TIMERUNIT
+
+  systemctl daemon-reload >>"$log" 2>&1
+  systemctl enable --now cmds-perms-autofix.timer >>"$log" 2>&1
+  "$FIX_SCRIPT" >>"$log" 2>&1 || true
+
+  if systemctl is-active --quiet cmds-perms-autofix.timer; then
+    step_ok "App permissions auto-fix active (every minute)"
+  else
+    step_fail "Permissions auto-fix timer failed — see ${log}"
   fi
   sleep 1
 }
@@ -1386,20 +1659,17 @@ PROFILE_EOF
 # =============================================================
 install_update_timer() {
   section "CatOps Lite Update Check Timer"
-  local INSTALL_DIR="/opt/cmds-go/installer"
+  # 2026-11-04: the upgrade scripts and their systemd units ship in upgrade/ (installer/ holds only the
+  # installer itself and the packaged Device & Image Catalog).
   local UPGRADE_DIR="/opt/cmds-go/upgrade"
 
-  # Copy scripts into upgrade/
-  mkdir -p "$UPGRADE_DIR"
-  cp "${INSTALL_DIR}/update_check.sh"  "${UPGRADE_DIR}/update_check.sh"
-  cp "${INSTALL_DIR}/cmds_upgrade.sh"  "${UPGRADE_DIR}/cmds_upgrade.sh"
   chmod 700 "${UPGRADE_DIR}/update_check.sh"
   chmod 700 "${UPGRADE_DIR}/cmds_upgrade.sh"
-  step_ok "Upgrade scripts installed to ${UPGRADE_DIR}/"
+  step_ok "Upgrade scripts ready in ${UPGRADE_DIR}/"
 
   # Install systemd units
-  cp "${INSTALL_DIR}/cmds-update-check.service" /etc/systemd/system/
-  cp "${INSTALL_DIR}/cmds-update-check.timer"   /etc/systemd/system/
+  cp "${UPGRADE_DIR}/cmds-update-check.service" /etc/systemd/system/
+  cp "${UPGRADE_DIR}/cmds-update-check.timer"   /etc/systemd/system/
   chmod 644 /etc/systemd/system/cmds-update-check.service
   chmod 644 /etc/systemd/system/cmds-update-check.timer
   step_ok "Systemd units installed"
@@ -1428,7 +1698,7 @@ final_status_report() {
   section "Installation Summary"
   echo ""
 
-  local services=("cmds-go" "cmds-upload-tls" "httpd" "tftp-server.socket" "fail2ban" "chronyd" "firewalld")
+  local services=("cmds-go" "postgresql" "cmds-upload-tls" "httpd" "tftp-server.socket" "fail2ban" "chronyd" "firewalld")
 
   echo -e "  ${CYAN}Core Services:${TEXTRESET}"
   for svc in "${services[@]}"; do
@@ -1500,6 +1770,8 @@ main() {
   update_and_install_packages
   vm_detection
   configure_firewall
+  configure_syslog_sysctl
+  configure_tcp_bbr
   configure_fail2ban
   update_issue_file
   disable_bracketed_paste
@@ -1509,10 +1781,13 @@ main() {
   images_autofix_module
   install_python_packages
   deploy_cmds_web
+  install_postgresql_module
   configure_selinux_cmds
   generate_ssl_cert
   configure_apache_cmds
+  harden_apache
   install_cmds_service
+  app_perms_autofix_module
   configure_upload_tls
 
   configure_cmds_console

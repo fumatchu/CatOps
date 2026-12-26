@@ -3,6 +3,8 @@
 # Base OS Requirement: Rocky Linux 10.1+ (minimal)
 # https://rockylinux.org/download
 #
+# Browser Requirement: Google Chrome or Mozilla Firefox (Safari is not supported)
+#
 # Before running:
 #   - Enable root SSH access during OS install
 #   - Set a static IP (or let the installer handle it)

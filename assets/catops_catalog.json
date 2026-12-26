@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026.11.05",
-  "released": "2026-11-05",
+  "catalog_version": "2026.12.01",
+  "released": "2026-12-01",
   "min_app_version": "2026.1",
   "meta": {
     "title": "CatOps Device & Image Catalog",
     "purpose": "Maps a discovered PID to its family, device class and firmware image train (CatOps upgrade matching and Topology device type), plus Cisco's published facts per model.",
     "matching": "models[] entries are PID prefixes (case-insensitive); the first family listed wins a prefix match.",
     "exported_by": "root",
-    "exported_at": "2026-11-04T12:25:00-05:00",
+    "exported_at": "2026-12-01T22:42:36-05:00",
     "sources": [
       {
         "title": "CatOps Device & Image Catalog (hand-curated, screen-verified)",
@@ -40,7 +40,13 @@
       "2026-09-27 (Matt), same day -- filled in the missing base Catalyst 9500 fixed-switch models and added the newer Catalyst 9500X line, confirmed from Matt's own Cisco Software Download screenshots. The existing 'C9500 / C9500H' family only ever listed the four C9500 High Performance chassis (C9500-24Y4C/48Y4C/32C/32QC) -- the original/base C9500 fixed switches (C9500-12Q, C9500-16X, C9500-24Q, C9500-40X) had no entry at all, which is exactly why a real C9500-16X in the fleet (192.168.245.251, 9500-2-REQ-LAB) was showing as 'Unrecognized Models' in Image Management and dragging in C9200/C9300 image-train cards for OTHER selected devices on the same Fleet page once the real bug (an unrelated stale cross-page filter, fixed separately the same day) stopped hiding them. Matt's screenshot of the C9500-16X-A Software Download page confirms it takes the same cat9k_iosxe.17.18.04.SPA.bin universal image already used by this family and by C9300/C9400/C9600 -- consistent with this file's earlier confirmed finding that the whole fixed/modular Catalyst 9xxx line (except C9200's cat9k_lite_iosxe and C9350's cisco9k_iosxe) shares one universal cat9k_iosxe train -- so the four missing base models were added to the existing family rather than a new one. Also added a new 'C9500X' family (image_train cat9k_iosxe) for the newer fixed-switch line: C9500X-28C8D is screenshot-confirmed on the identical cat9k_iosxe.17.18.04.SPA.bin file; its sibling C9500X-24Y4D is added on the same universal-image basis but is NOT itself screenshot-confirmed -- flag for a follow-up confirmation if one shows up in the fleet. identify_supported left off (false) for the new C9500X family since the physical Identify beacon hasn't been confirmed on this chassis yet, unlike C9500/C9500H which Matt already confirmed has it.",
       "2026-10-06 (Matt) -- first router platform onto an image train. Image train 'isr4300' matches the whole ISR 4300 filename prefix (^isr4300-), the same way c2960x/ie3300/c3560cx match theirs -- per Matt's correction, replacing my earlier narrower isr4300_universalk9 pattern that deliberately excluded the NPE image. This covers both isr4300-universalk9.<ver>.SPA.bin and isr4300-universalk9_npe.<ver>.SPA.bin (Cisco Software Download, ISR 4331, Cupertino-17.9.10(MD)); the NPE (No Payload Encryption) build is a different feature set, so choose it deliberately. New family 'ISR 4331' on PID prefix ISR4331 ONLY (Matt's router is an ISR4331/K9 running bundle-mode 16.06.05) -- ISR4321/ISR4351 share the isr4300 image but are NOT added until confirmed. Placed BEFORE the generic 'Routers' family (first match wins in derive_platform_family; that family's 'ISR4' prefix still classifies every other ISR4000 PID as a ROUTER with no image_train). sw_card6_execute_upgrade.sh activation_method_for_train() maps isr4300 to classic_ios (bundle-mode boot system flash).",
       "2026-10-07 (Matt) -- the rest of the ISR 4000 line added, names taken from Cisco's Software Download pages (Dublin-17.12.8 / IOSXE-17.15.6): ISR 4321 and ISR 4351 use the SAME isr4300-universalk9[_npe] images as the 4331 (existing image_train 'isr4300'); ISR 4221 uses isr4200-universalk9_ias[_npe].* (new train 'isr4200'); ISR 4451-X uses isr4400-universalk9[_npe].* (new train 'isr4400'); ISR 4461 uses isr4400v2-universalk9[_npe].* (new train 'isr4400v2' -- note ^isr4400- does NOT match isr4400v2-, so the two are separate trains). PID prefixes are ISR4221/ISR4321/ISR4351/ISR4451/ISR4461 (so ISR4451-X/K9 etc. match). Each family sits BEFORE the generic 'Routers' family (first match wins). ISR4431 is deliberately NOT added yet (no Software Download page confirmed) -- it still classifies as a ROUTER with no image_train via the generic 'ISR4' prefix. Upgrade behavior for these routers is the ISR4331 path (classic_ios train mapping + router PID guard in sw_card6_execute_upgrade.sh); only the ISR4331 has been run on real hardware.",
-      "2026-11-04 08:07 -- saved via the Product Mappings editor page (60 families, 54 image trains). Content not reviewed here -- see the page's own edit history if something looks wrong."
+      "2026-11-04 08:07 -- saved via the Product Mappings editor page (60 families, 54 image trains). Content not reviewed here -- see the page's own edit history if something looks wrong.",
+      "2026-11-04 15:53 -- official catalog 2026.11.05 installed from github.",
+      "2026-11-11 -- C9350 (Smart Switch): added C9350-24T, -48T, -48TX, -48HX, -48U (Matt; Cisco's C9350 model list). First production unit C9350-48HX V02 on 17.18.4 in the lab.",
+      "2026-11-16 (wc9, Matt: 9800 upgrade to 26.x and back): the Catalyst 9800 appliances, device_class WIRELESS_CONTROLLER (a controller, not an AP), one family per model so each gets its own image train (C9800-L-universalk9_wlc / -40 / -80 / -CL). Upgrades run through api/wlc_upgrade.py (install mode from bootflash:), not the switch engine.",
+      "2026-11-24 (Matt, catalog audit 'Approve the list', tcJ2) -- added C9200CX-8PT-2G (8x 1G PoE+, 2x 1G copper UPOE+ PD uplinks) to 'C9200 / C9200L / C9200CX' (the -2XGH / -2XH prefixes were already here) and C9300-24H / C9300-48H (24 / 48x 1G Cisco UPOE+, modular uplinks) to the C9300 family, from Cisco's C9200 and C9300 data sheets (Table 2). C9300-48P2 / C9300-48UXM2 are not PIDs (the data sheet's ENERGY STAR footnote 2) and are not listed. Not yet verified on real hardware.",
+      "2026-11-24 08:29 -- official catalog 2026.11.24 installed from shipped.",
+      "2026-12-01 CAT-5 (Matt: 'Use Cisco's names'): IE3300 + IE3400 share Cisco's one image train ie3x00 (ie3x00-universalk9; older ie3300- / ie3400- names still match); the C4500 classic chassis also accepts Cisco's Sup 8-E / 9-E image cat4500es8-universalk9; ISR 1100-4G / 6G keep isr1100be-universalk9 -- Cisco's Suggestion API now answers that name too. 'Unanswered' in Cisco facts means Cisco names no suggested release for that PID, not that the PID is unknown (CAT-4b)."
     ]
   },
   "image_trains": {
@@ -71,7 +77,8 @@
     },
     "cat4500e_classic": {
       "filename_patterns": [
-        "^cat4500e-(entservices|ipbase)"
+        "^cat4500e-(entservices|ipbase)",
+        "^cat4500es8-"
       ]
     },
     "cat4500_classic": {
@@ -122,16 +129,6 @@
     "c3750e": {
       "filename_patterns": [
         "^c3750e-"
-      ]
-    },
-    "ie3300": {
-      "filename_patterns": [
-        "^ie3300-"
-      ]
-    },
-    "ie3400": {
-      "filename_patterns": [
-        "^ie3400-"
       ]
     },
     "c1000_universalk9": {
@@ -319,6 +316,33 @@
       "filename_patterns": [
         "^c2900-universalk9"
       ]
+    },
+    "c9800_l": {
+      "filename_patterns": [
+        "^C9800-L-universalk9_wlc"
+      ]
+    },
+    "c9800_40": {
+      "filename_patterns": [
+        "^C9800-40-universalk9_wlc"
+      ]
+    },
+    "c9800_80": {
+      "filename_patterns": [
+        "^C9800-80-universalk9_wlc"
+      ]
+    },
+    "c9800_cl": {
+      "filename_patterns": [
+        "^C9800-CL-universalk9"
+      ]
+    },
+    "ie3x00": {
+      "filename_patterns": [
+        "^ie3x00-",
+        "^ie3300-",
+        "^ie3400-"
+      ]
     }
   },
   "families": [
@@ -348,10 +372,12 @@
         "C9200CX-8UXG-2",
         "C9200CX-12P-2XGH",
         "C9200CX-8P-2XGH",
-        "C9200CX-8UXG-2XH"
+        "C9200CX-8UXG-2XH",
+        "C9200CX-8PT-2G"
       ],
       "verified_models": [
-        "C9200-48T"
+        "C9200-48T",
+        "C9200-24T"
       ]
     },
     {
@@ -372,6 +398,8 @@
         "C9300-48UN",
         "C9300-24S",
         "C9300-48S",
+        "C9300-24H",
+        "C9300-48H",
         "C9300L-24P-4",
         "C9300L-24T-4",
         "C9300L-24UXG-4",
@@ -392,7 +420,8 @@
       ],
       "verified_models": [
         "C9300-24P",
-        "C9300-24U"
+        "C9300-24U",
+        "C9300X-24HX"
       ]
     },
     {
@@ -406,9 +435,16 @@
         "C9350-48P",
         "C9350-24HX",
         "C9350-48HXN",
-        "C9350-24U"
+        "C9350-24U",
+        "C9350-24T",
+        "C9350-48T",
+        "C9350-48TX",
+        "C9350-48HX",
+        "C9350-48U"
       ],
-      "verified_models": []
+      "verified_models": [
+        "C9350-48HX"
+      ]
     },
     {
       "family": "C9400",
@@ -627,7 +663,7 @@
     },
     {
       "family": "IE3300",
-      "image_train": "ie3300",
+      "image_train": "ie3x00",
       "device_class": "ACCESS_SWITCH",
       "identify_supported": false,
       "identify_unsupported_models": [],
@@ -638,7 +674,7 @@
     },
     {
       "family": "IE3400",
-      "image_train": "ie3400",
+      "image_train": "ie3x00",
       "device_class": "ACCESS_SWITCH",
       "identify_supported": false,
       "identify_unsupported_models": [],
@@ -719,6 +755,51 @@
         "CW9179"
       ],
       "verified_models": []
+    },
+    {
+      "device_class": "WIRELESS_CONTROLLER",
+      "identify_supported": false,
+      "identify_unsupported_models": [],
+      "verified_models": [],
+      "family": "Catalyst 9800-L Wireless Controller",
+      "models": [
+        "C9800-L-C-K9",
+        "C9800-L-F-K9"
+      ],
+      "image_train": "c9800_l"
+    },
+    {
+      "device_class": "WIRELESS_CONTROLLER",
+      "identify_supported": false,
+      "identify_unsupported_models": [],
+      "verified_models": [],
+      "family": "Catalyst 9800-40 Wireless Controller",
+      "models": [
+        "C9800-40-K9"
+      ],
+      "image_train": "c9800_40"
+    },
+    {
+      "device_class": "WIRELESS_CONTROLLER",
+      "identify_supported": false,
+      "identify_unsupported_models": [],
+      "verified_models": [],
+      "family": "Catalyst 9800-80 Wireless Controller",
+      "models": [
+        "C9800-80-K9"
+      ],
+      "image_train": "c9800_80"
+    },
+    {
+      "device_class": "WIRELESS_CONTROLLER",
+      "identify_supported": false,
+      "identify_unsupported_models": [],
+      "verified_models": [],
+      "family": "Catalyst 9800-CL Wireless Controller",
+      "models": [
+        "C9800-CL-K9"
+      ],
+      "image_train": "c9800_cl"
     },
     {
       "family": "IP Phones",
@@ -1211,12 +1292,12 @@
   ],
   "cisco_facts": {
     "source": "Cisco Software Suggestion API (apix.cisco.com/software/suggestion/v2)",
-    "fetched_at": "2026-11-04 11:45:17.874018-05:00",
-    "note": "Facts only, as Cisco states them. A model without images is one Cisco names no suggested release for (new or end-of-life lines, virtual routers, PIDs with '/'), not a wrong PID. DRAM / flash are given only where Cisco states them.",
+    "fetched_at": "2026-11-06 15:10:59.781633-05:00",
+    "note": "Facts only, as Cisco states them. A model without images is one Cisco names no suggested release for (new or end-of-life lines, virtual routers), not a wrong PID. DRAM / flash are given only where Cisco states them.",
     "summary": {
       "models": 193,
-      "answered": 113,
-      "images": 513
+      "answered": 119,
+      "images": 539
     },
     "models": {
       "ASR-9001": {
@@ -2303,33 +2384,6 @@
             "sdwan": true
           },
           {
-            "image": "viptela-vmanage-20.12.8.2-genericx86-64_vhd.tar.gz",
-            "release": "20.15.6.1",
-            "release_date": "2026-09-26",
-            "size": 4624837720,
-            "feature_set": "vManage New Deployment Microsoft Azure Image",
-            "software_type": "vManage Software",
-            "sdwan": true
-          },
-          {
-            "image": "viptela-vmanage-20.12.8.2-genericx86-64.qcow2",
-            "release": "20.15.6.1",
-            "release_date": "2026-09-26",
-            "size": 5116854272,
-            "feature_set": "vManage  New Deployment  KVM Image",
-            "software_type": "vManage Software",
-            "sdwan": true
-          },
-          {
-            "image": "viptela-vmanage-20.12.8.2-genericx86-64.ova",
-            "release": "20.15.6.1",
-            "release_date": "2026-09-26",
-            "size": 4643090944,
-            "feature_set": "vManage New Deployment VMWare Image",
-            "software_type": "vManage Software",
-            "sdwan": true
-          },
-          {
             "image": "vmanage-20.15.6-x86_64.tar.gz",
             "release": "20.15.6",
             "release_date": "2026-07-21",
@@ -2399,6 +2453,33 @@
             "size": 133612408,
             "feature_set": "Catalyst SD-WAN Controller (vSmart) and Validator (vBond) upgrade image",
             "software_type": "SD-WAN Software Update",
+            "sdwan": true
+          },
+          {
+            "image": "viptela-vmanage-20.15.6.1-genericx86-64_vhd.tar.gz",
+            "release": "20.12.8.2",
+            "release_date": "2026-09-26",
+            "size": 3717614741,
+            "feature_set": "Catalyst SD-WAN Manager (vManage) New Deployment Microsoft Azure Image",
+            "software_type": "vManage Software",
+            "sdwan": true
+          },
+          {
+            "image": "viptela-vmanage-20.15.6.1-genericx86-64.qcow2",
+            "release": "20.12.8.2",
+            "release_date": "2026-09-26",
+            "size": 4235395072,
+            "feature_set": "Catalyst SD-WAN Manager (vManage) New Deployment  KVM Image",
+            "software_type": "vManage Software",
+            "sdwan": true
+          },
+          {
+            "image": "viptela-vmanage-20.15.6.1-genericx86-64.ova",
+            "release": "20.12.8.2",
+            "release_date": "2026-09-26",
+            "size": 3727906816,
+            "feature_set": "Catalyst SD-WAN Manager (vManage) New Deployment VMWare Image",
+            "software_type": "vManage Software",
             "sdwan": true
           },
           {
@@ -4567,14 +4648,6 @@
             "software_type": "IOS XE Software"
           },
           {
-            "image": "cat9k_iosxe_npe.17.15.06.SPA.bin",
-            "release": "17.18.4",
-            "release_date": "2026-08-05",
-            "size": 1277427148,
-            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
-            "software_type": "IOS XE Software"
-          },
-          {
             "image": "cat9k_iosxe.17.18.04.SPA.bin",
             "release": "17.18.4",
             "release_date": "2026-08-05",
@@ -4583,11 +4656,11 @@
             "software_type": "IOS XE Software"
           },
           {
-            "image": "cat9k_iosxe.17.15.06.SPA.bin",
-            "release": "17.18.4",
+            "image": "cat9k_iosxe_npe.17.18.04.SPA.bin",
+            "release": "17.15.6",
             "release_date": "2026-08-05",
-            "size": 1284238569,
-            "feature_set": "CAT9300/9400/9500/9600 Universal",
+            "size": 1242678411,
+            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
             "software_type": "IOS XE Software"
           },
           {
@@ -4596,6 +4669,14 @@
             "release_date": "2026-08-05",
             "size": 1277427148,
             "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "cat9k_iosxe.17.18.04.SPA.bin",
+            "release": "17.15.6",
+            "release_date": "2026-08-05",
+            "size": 1249489705,
+            "feature_set": "CAT9300/9400/9500/9600 Universal",
             "software_type": "IOS XE Software"
           },
           {
@@ -4623,14 +4704,6 @@
             "software_type": "IOS XE Software"
           },
           {
-            "image": "cat9k_iosxe_npe.17.15.06.SPA.bin",
-            "release": "17.18.4",
-            "release_date": "2026-08-05",
-            "size": 1277427148,
-            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
-            "software_type": "IOS XE Software"
-          },
-          {
             "image": "cat9k_iosxe.17.18.04.SPA.bin",
             "release": "17.18.4",
             "release_date": "2026-08-05",
@@ -4639,11 +4712,11 @@
             "software_type": "IOS XE Software"
           },
           {
-            "image": "cat9k_iosxe.17.15.06.SPA.bin",
-            "release": "17.18.4",
+            "image": "cat9k_iosxe_npe.17.18.04.SPA.bin",
+            "release": "17.15.6",
             "release_date": "2026-08-05",
-            "size": 1284238569,
-            "feature_set": "CAT9300/9400/9500/9600 Universal",
+            "size": 1242678411,
+            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
             "software_type": "IOS XE Software"
           },
           {
@@ -4652,6 +4725,14 @@
             "release_date": "2026-08-05",
             "size": 1277427148,
             "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "cat9k_iosxe.17.18.04.SPA.bin",
+            "release": "17.15.6",
+            "release_date": "2026-08-05",
+            "size": 1249489705,
+            "feature_set": "CAT9300/9400/9500/9600 Universal",
             "software_type": "IOS XE Software"
           },
           {
@@ -4679,6 +4760,14 @@
             "software_type": "IOS XE Software"
           },
           {
+            "image": "cat9k_iosxe_npe.17.15.06.SPA.bin",
+            "release": "17.18.4",
+            "release_date": "2026-08-05",
+            "size": 1277427148,
+            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
+            "software_type": "IOS XE Software"
+          },
+          {
             "image": "cat9k_iosxe.17.18.04.SPA.bin",
             "release": "17.18.4",
             "release_date": "2026-08-05",
@@ -4687,11 +4776,11 @@
             "software_type": "IOS XE Software"
           },
           {
-            "image": "cat9k_iosxe_npe.17.18.04.SPA.bin",
-            "release": "17.15.6",
+            "image": "cat9k_iosxe.17.15.06.SPA.bin",
+            "release": "17.18.4",
             "release_date": "2026-08-05",
-            "size": 1242678411,
-            "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
+            "size": 1284238569,
+            "feature_set": "CAT9300/9400/9500/9600 Universal",
             "software_type": "IOS XE Software"
           },
           {
@@ -4700,14 +4789,6 @@
             "release_date": "2026-08-05",
             "size": 1277427148,
             "feature_set": "CAT9300/9400/9500/9600 UNIVERSAL - NO PAYLOAD ENCRYPTION",
-            "software_type": "IOS XE Software"
-          },
-          {
-            "image": "cat9k_iosxe.17.18.04.SPA.bin",
-            "release": "17.15.6",
-            "release_date": "2026-08-05",
-            "size": 1249489705,
-            "feature_set": "CAT9300/9400/9500/9600 Universal",
             "software_type": "IOS XE Software"
           },
           {
@@ -5660,27 +5741,27 @@
       },
       "CISCO2901": {
         "family": "ISR G2 2900 (2901 / 2911 / 2921 / 2951)",
-        "cisco_pid": "CISCO2901/K9",
+        "cisco_pid": "CISCO2901",
         "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "not_answered": "Cisco: Please enter valid basePID"
       },
       "CISCO2911": {
         "family": "ISR G2 2900 (2901 / 2911 / 2921 / 2951)",
-        "cisco_pid": "CISCO2911/K9",
+        "cisco_pid": "CISCO2911",
         "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "not_answered": "Cisco: Please enter valid basePID"
       },
       "CISCO2921": {
         "family": "ISR G2 2900 (2901 / 2911 / 2921 / 2951)",
-        "cisco_pid": "CISCO2921/K9",
+        "cisco_pid": "CISCO2921",
         "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "not_answered": "Cisco: Please enter valid basePID"
       },
       "CISCO2951": {
         "family": "ISR G2 2900 (2901 / 2911 / 2921 / 2951)",
-        "cisco_pid": "CISCO2951/K9",
+        "cisco_pid": "CISCO2951",
         "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "not_answered": "Cisco: Please enter valid basePID"
       },
       "CSR1000V": {
         "family": "CSR 1000V (virtual)",
@@ -6153,44 +6234,282 @@
       "ISR4221": {
         "family": "ISR 4200 (4221)",
         "cisco_pid": "ISR4221/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4200-universalk9_ias_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 745425379,
+            "feature_set": "Cisco ISR 4200 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4200-universalk9_ias.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 741484704,
+            "feature_set": "Cisco ISR 4200 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4200-universalk9_ias_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 741791082,
+            "feature_set": "Cisco ISR 4200 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4200-universalk9_ias.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 737957024,
+            "feature_set": "Cisco ISR 4200 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4221 Integrated Services Router",
+        "mdf_id": "286310700"
       },
       "ISR4321": {
         "family": "ISR 4300 (4321 / 4331 / 4351)",
         "cisco_pid": "ISR4321/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4300-universalk9_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 772866906,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 769143754,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 781278856,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 777616645,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4321 Integrated Services Router",
+        "mdf_id": "286006221"
       },
       "ISR4331": {
         "family": "ISR 4300 (4321 / 4331 / 4351)",
         "cisco_pid": "ISR4331/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4300-universalk9_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 772866906,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 769143754,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 781278856,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 777616645,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4331 Integrated Services Router",
+        "mdf_id": "285018115"
       },
       "ISR4351": {
         "family": "ISR 4300 (4321 / 4331 / 4351)",
         "cisco_pid": "ISR4351/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4300-universalk9_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 772866906,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 769143754,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 781278856,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4300-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 777616645,
+            "feature_set": "Cisco ISR 4300 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4351 Integrated Services Router",
+        "mdf_id": "285018114"
       },
       "ISR4431": {
         "family": "ISR 4400 (4431 / 4451-X)",
         "cisco_pid": "ISR4431/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4400-universalk9_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 782033967,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 778314740,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 788726524,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 785130805,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4431 Integrated Services Router",
+        "mdf_id": "284358776"
       },
       "ISR4451": {
         "family": "ISR 4400 (4431 / 4451-X)",
         "cisco_pid": "ISR4451-X/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4400-universalk9_npe.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 782033967,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9.17.09.10.SPA.bin",
+            "release": "17.9.10",
+            "release_date": "2026-08-01",
+            "size": 778314740,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 788726524,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal-No Payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 785130805,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4451-X Integrated Services Router",
+        "mdf_id": "284389362"
       },
       "ISR4461": {
         "family": "ISR 4461",
         "cisco_pid": "ISR4461/K9",
-        "images": [],
-        "not_answered": "Product ID contains '/', which Cisco's suggestion API can't take."
+        "images": [
+          {
+            "image": "isr4400v2-universalk9_npe.17.15.06.SPA.bin",
+            "release": "17.15.6",
+            "release_date": "2026-08-05",
+            "size": 879897706,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal - No payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400v2-universalk9.17.15.06.SPA.bin",
+            "release": "17.15.6",
+            "release_date": "2026-08-05",
+            "size": 876612931,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400v2-universalk9_npe.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 861420409,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal - No payload Encryption",
+            "software_type": "IOS XE Software"
+          },
+          {
+            "image": "isr4400v2-universalk9.17.12.08.SPA.bin",
+            "release": "17.12.8",
+            "release_date": "2026-08-05",
+            "size": 857565996,
+            "feature_set": "Cisco ISR 4400 Series IOS XE Universal",
+            "software_type": "IOS XE Software"
+          }
+        ],
+        "product_name": "4461 Integrated Services Router",
+        "mdf_id": "286320564"
       },
       "N540-12Z20G": {
         "family": "NCS 540L x64 (12Z20G / 24Q2C2DD / 24Q8L2DD / 28Z4C / FH / 540X-12Z16G / 16Z) -- IOS XR, reference only",
@@ -6381,26 +6700,8 @@
       "NCS-5516": {
         "family": "NCS 5500 (5501 / 5502 / 5504 / 5508 / 5516 / 55A1 / 55A2 / 57C3-MOD) -- IOS XR, reference only",
         "cisco_pid": "NCS-5516",
-        "images": [
-          {
-            "image": "NCS5500-iosxr-k9-25.4.2.tar",
-            "release": "25.4.2",
-            "release_date": "2026-03-30",
-            "size": 2596864000,
-            "feature_set": "NCS 5500  IOS XR Software 3DES",
-            "software_type": "IOS XR Software"
-          },
-          {
-            "image": "NCS5500-iosxr-25.4.2.tar",
-            "release": "25.4.2",
-            "release_date": "2026-03-30",
-            "size": 2595276800,
-            "feature_set": "NCS 5500  IOS XR Software",
-            "software_type": "IOS XR Software"
-          }
-        ],
-        "product_name": "Network Convergence System 5516",
-        "mdf_id": "286313151"
+        "images": [],
+        "not_answered": "Cisco: No records Found"
       },
       "NCS-55A1": {
         "family": "NCS 5500 (5501 / 5502 / 5504 / 5508 / 5516 / 55A1 / 55A2 / 57C3-MOD) -- IOS XR, reference only",
