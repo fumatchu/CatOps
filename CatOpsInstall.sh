@@ -470,6 +470,18 @@ update_and_install_packages() {
   # upgrade schedules). Serving NTP to switches is configured later in
   # the CatOps Lite UI, not here.
   systemctl enable --now chronyd >>"$log" 2>&1 || true
+  # cln3j (CLN-3, 26 Dec 2026): set the clock right NOW, before the certificate, the database and the first schedules are
+  # made. chronyd only steps the clock in its first updates after a start (makestep 1.0 3) and slews after that -- a server
+  # hours off (a restored VM snapshot did it on the install test: 3.6 h, still wrong after the install) would stay wrong for
+  # days. Wait up to 30 s for a selected source (no limit on the error yet), step once, confirm within 1 s (up to 30 s);
+  # no source = said, not fatal.
+  chronyc -a 'burst 4/4' >>"$log" 2>&1 || true
+  chronyc -a waitsync 6 0 0 5 >>"$log" 2>&1 || true
+  if chronyc -a makestep >>"$log" 2>&1 && chronyc -a waitsync 6 1.0 0 5 >>"$log" 2>&1; then
+    step_ok "Clock set from NTP ($(chronyc -n tracking 2>/dev/null | awk -F': ' '/Reference ID/{print $2}' | awk '{print $2}' | tr -d '()'))"
+  else
+    step_info "Clock not confirmed against an NTP source yet -- chronyd keeps trying (check: chronyc tracking)"
+  fi
 
   # Verify the commands CatOps Lite actually calls are present -- a
   # package that failed to install inside the gauge loop above is
