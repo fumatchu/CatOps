@@ -1174,10 +1174,14 @@ generate_ssl_cert() {
   local KEY="/etc/pki/tls/private/cmds-go.key"
   local FQDN;  FQDN=$(hostname -f 2>/dev/null || hostname)
   local SHORT; SHORT=$(hostname -s 2>/dev/null || hostname)
+  # pnp1 (27 Dec 2026, Matt: "we should have this built by default by the installer"): a switch finds CatOps' PnP by
+  # DNS as pnpserver.<its DHCP domain>, so the certificate names it from day one (Cisco ASD sign-in returns to the host name).
+  local PNPNAME=""; [[ "$FQDN" == *.* ]] && PNPNAME="pnpserver.${FQDN#*.}"
   local SERVER_IP
   SERVER_IP=$(ip -4 route get 1.1.1.1 2>/dev/null \
     | awk '/src/{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
   [[ -z "$SERVER_IP" ]] && SERVER_IP=$(hostname -I | awk '{print $1}')
+  local SAN="DNS:${FQDN},DNS:${SHORT}${PNPNAME:+,DNS:${PNPNAME}},IP:${SERVER_IP}"
 
   # Disable the default mod_ssl VirtualHost FIRST. cmds-go.conf declares
   # its own "Listen 443", so ssl.conf's Listen would be a duplicate listener.
@@ -1226,13 +1230,14 @@ generate_ssl_cert() {
         -days   3650 \
         -nodes \
         -subj "/C=US/ST=Local/L=Local/O=CatOps-Lite/OU=Catalyst-Operations/CN=${FQDN}" \
-        -addext "subjectAltName=DNS:${FQDN},DNS:${SHORT},IP:${SERVER_IP}" \
+        -addext "subjectAltName=${SAN}" \
         >>"$log" 2>&1; then
       chmod 600 "$KEY"
       chmod 644 "$CERT"
       step_ok "Self-signed cert generated (10-year / RSA-4096)"
       step_ok "  CN : ${FQDN}"
-      step_ok "  SAN: DNS:${FQDN}, DNS:${SHORT}, IP:${SERVER_IP}"
+      step_ok "  SAN: ${SAN//,/, }"
+      [[ -n "$PNPNAME" ]] && step_info "  PnP: create the DNS record ${PNPNAME} -> ${SERVER_IP} so switches find CatOps' Plug and Play"
     else
       step_fail "openssl cert generation failed — see ${log}"
       return 1
